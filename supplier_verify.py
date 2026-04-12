@@ -45,6 +45,19 @@ from pathlib import Path
 from typing import Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+MAX_WORKERS = 32  # cap to prevent resource exhaustion
+
+# Characters that Excel/Google Sheets interpret as formula prefixes
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+def _safe_cell(value) -> str:
+    """Prevent CSV/Excel formula injection by prefixing dangerous values with a tab."""
+    s = str(value) if value is not None else ""
+    if s.startswith(_FORMULA_PREFIXES):
+        return "\t" + s
+    return s
+
+from dataclasses import replace as dc_replace
 from landed_cost import (
     calculate, LandedCostResult, COUNTRY_NAMES,
     parse_rate, get_ch99_adder, extract_ch99_codes, _ch99_applies_to,
@@ -298,7 +311,6 @@ def verify(
     if not entry.general_rate and not entry.footnotes:
         for candidate in reversed(context[:context.index(entry)]):
             if candidate.general_rate or candidate.footnotes:
-                from dataclasses import replace as dc_replace
                 entry = dc_replace(
                     entry,
                     general_rate=candidate.general_rate,
@@ -494,7 +506,7 @@ def write_results_excel(rows: list[dict], path: Path):
         verdict = row_data.get("verdict", "")
         vfill = verdict_fills.get(verdict)
         for ci, key in enumerate(headers, 1):
-            cell = ws.cell(row=ri, column=ci, value=row_data.get(key, ""))
+            cell = ws.cell(row=ri, column=ci, value=_safe_cell(row_data.get(key, "")))
             cell.border = border
             cell.font = Font(size=10, bold=(key == "verdict"))
             if key == "verdict" and vfill:
@@ -594,7 +606,8 @@ Examples:
     pb.add_argument("--freight", type=float, default=2.0)
     pb.add_argument("--qty", type=float, default=100.0)
     pb.add_argument("--broker", type=float, default=150.0)
-    pb.add_argument("--workers", type=int, default=8)
+    pb.add_argument("--workers", type=int, default=8,
+                    help=f"Parallel workers (default: 8, max: {MAX_WORKERS})")
     pb.add_argument("--out", help="Output file (.csv or .xlsx)")
     pb.add_argument("--json", action="store_true")
 
@@ -636,7 +649,7 @@ Examples:
             freight_default=args.freight,
             quantity_default=args.qty,
             broker_fee_usd=args.broker,
-            workers=args.workers,
+            workers=min(args.workers, MAX_WORKERS),
             progress_cb=progress,
         )
         print("", file=sys.stderr)

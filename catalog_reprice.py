@@ -38,9 +38,10 @@ import sys
 import json
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import asdict
 from pathlib import Path
 from typing import Optional
+
+MAX_WORKERS = 32  # cap to prevent resource exhaustion
 
 from landed_cost import calculate, LandedCostResult, COUNTRY_NAMES
 
@@ -248,6 +249,17 @@ def _fmt(v, decimals: int = 4) -> str:
     return f"{v:.{decimals}f}"
 
 
+# Characters that Excel/Google Sheets interpret as formula prefixes
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+def _safe_cell(value) -> str:
+    """Prevent CSV/Excel formula injection by prefixing dangerous values with a tab."""
+    s = str(value) if value is not None else ""
+    if s.startswith(_FORMULA_PREFIXES):
+        return "\t" + s
+    return s
+
+
 def read_catalog(path: str | Path, defaults: RepricingDefaults) -> list[CatalogRow]:
     """Read CSV or Excel (.xlsx) catalog file into CatalogRow list."""
     p = Path(path)
@@ -327,13 +339,12 @@ def write_excel(results: list[RepricingResult], path: str | Path):
         "MAINTAIN": PatternFill("solid", fgColor="F5F5F5"),  # grey
         "ERROR":    PatternFill("solid", fgColor="FFF3CD"),  # yellow
     }
-    action_col = headers.index("action") + 1
 
     for row_idx, row_data in enumerate(rows, 2):
         action = row_data.get("action", "")
         row_fill = action_fills.get(action)
         for col_idx, key in enumerate(headers, 1):
-            cell = ws.cell(row=row_idx, column=col_idx, value=row_data[key])
+            cell = ws.cell(row=row_idx, column=col_idx, value=_safe_cell(row_data[key]))
             cell.border = border
             cell.font = Font(size=10)
             if key == "action":
@@ -477,7 +488,7 @@ Examples:
     parser.add_argument("--insurance", type=float, default=0.5,
                         help="Cargo insurance %% of cargo value (default: 0.5)")
     parser.add_argument("--workers", type=int, default=8,
-                        help="Parallel workers for HTS lookups (default: 8)")
+                        help=f"Parallel workers for HTS lookups (default: 8, max: {MAX_WORKERS})")
     parser.add_argument("--out", help="Output file path (CSV or XLSX). Default: <input>_repriced.xlsx")
     parser.add_argument("--summary-only", action="store_true",
                         help="Print summary to stdout, skip file output")
@@ -501,7 +512,7 @@ Examples:
         default_quantity=args.quantity,
         broker_fee_usd=args.broker,
         insurance_rate_pct=args.insurance,
-        workers=args.workers,
+        workers=min(args.workers, MAX_WORKERS),
     )
 
     print(f"Reading catalog: {args.input}", file=sys.stderr)

@@ -10,7 +10,7 @@ US CBP uses FOB (origin) as the dutiable value for ad valorem rates.
 """
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as dc_replace
 from functools import lru_cache
 from typing import Optional
 
@@ -427,7 +427,6 @@ def calculate(
         for candidate in reversed(context[: context.index(entry)]):
             if candidate.general_rate or candidate.footnotes:
                 # Use parent's rates/footnotes but keep the original hts_code
-                from dataclasses import replace as dc_replace
                 entry = dc_replace(
                     entry,
                     general_rate=candidate.general_rate,
