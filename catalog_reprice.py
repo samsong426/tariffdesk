@@ -515,8 +515,16 @@ Examples:
         workers=min(args.workers, MAX_WORKERS),
     )
 
-    print(f"Reading catalog: {args.input}", file=sys.stderr)
-    rows = read_catalog(args.input, defaults)
+    try:
+        print(f"Reading catalog: {args.input}", file=sys.stderr)
+        rows = read_catalog(args.input, defaults)
+    except FileNotFoundError:
+        print(f"Error: file not found: {args.input}", file=sys.stderr)
+        sys.exit(1)
+    except (ValueError, OSError) as e:
+        print(f"Error reading catalog: {e}", file=sys.stderr)
+        sys.exit(1)
+
     print(f"Processing {len(rows)} SKUs…", file=sys.stderr)
 
     done = [0]

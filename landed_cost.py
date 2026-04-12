@@ -635,7 +635,7 @@ def calculate(
         if not adder.is_free and not adder.unparseable:
             ch99_adder_pct_total += adder.ad_valorem_pct
             if adder.ad_valorem_pct:
-                ch99_rate_parts.append(f"+{adder.ad_valorem_pct:.0f}%")
+                ch99_rate_parts.append(f"+{adder.ad_valorem_pct:.4g}%")
 
     ch99_duty = (ch99_adder_pct_total / 100.0) * unit_cost_usd
     ch99_rate_raw = " ".join(ch99_rate_parts)

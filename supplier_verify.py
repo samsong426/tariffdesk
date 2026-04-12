@@ -345,7 +345,7 @@ def verify(
         adder = get_ch99_adder(code)
         if not adder.is_free and not adder.unparseable and adder.ad_valorem_pct:
             ch99_pct_total += adder.ad_valorem_pct
-            ch99_parts.append(f"+{adder.ad_valorem_pct:.0f}%")
+            ch99_parts.append(f"+{adder.ad_valorem_pct:.4g}%")
 
     effective_duty_pct = base_duty_pct + ch99_pct_total
     ch99_rate_raw = " ".join(ch99_parts)
@@ -637,7 +637,14 @@ Examples:
             print(result.display())
 
     elif args.cmd == "batch":
-        rows = _read_csv(Path(args.input))
+        try:
+            rows = _read_csv(Path(args.input))
+        except FileNotFoundError:
+            print(f"Error: file not found: {args.input}", file=sys.stderr)
+            sys.exit(1)
+        except (ValueError, OSError) as e:
+            print(f"Error reading file: {e}", file=sys.stderr)
+            sys.exit(1)
         print(f"Verifying {len(rows)} quotes…", file=sys.stderr)
 
         done = [0]
