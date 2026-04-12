@@ -210,9 +210,21 @@ This library is at the infrastructure stage. The logic has been manually verifie
 ### Before relying on this in production
 
 - [ ] **Expand test coverage** — build a regression suite covering at least 30–50 real HTS codes across different rate types (free, ad valorem, specific/compound), countries (CN, KR, MX, BD, CA), and Chapter 99 overlays. The most dangerous failure mode is a rate parsing silently returning $0 duty and underestimating landed cost.
-- [ ] **Have a licensed customs broker (CHB) review the duty calculation methodology** — particularly the Chapter 99 country scope mapping in `_ch99_applies_to()` and the handling of compound rates in `parse_rate()`. Policy changes frequently.
-- [ ] **Add staleness detection for Chapter 99 rates** — the `_fetch_ch99_tariffs()` cache has no TTL. Add a check against `currentRelease` to warn users when tariff policy may have changed.
+- [ ] **Have a licensed customs broker (CHB) review the duty calculation methodology** — particularly the Chapter 99 country scope logic and the handling of compound rates in `parse_rate()`. Chapter 99 is amended frequently and description wording can shift between HTS revisions, which affects the dynamic parser.
+- [ ] **Add staleness detection for Chapter 99 rates** — per-code Ch.99 entries are cached in memory for the lifetime of the process. Add a check against `currentRelease` to warn users when tariff policy may have changed since the cache was populated.
 - [ ] **Fix specific-rate handling in `supplier_verify.py`** — `verify()` currently uses ad valorem component only when computing effective duty rate. For goods with compound or specific rates (agricultural, steel, textiles by weight), this underreports.
+
+### Known gap: USTR product-specific exclusions are not modeled
+
+USTR has granted **thousands of product-specific exclusions** from Section 301 tariffs via Federal Register notices. These exclusions are **not encoded in the USITC HTS data** and cannot be retrieved from the `hts.usitc.gov` API. They are administered separately by CBP using USTR exclusion order numbers.
+
+**What this means in practice:** An importer holding a valid USTR exclusion for their specific product will be quoted a higher duty than they actually owe. The tool will always overcharge on Section 301 goods in this scenario — it will never *under*charge, because exclusions only ever remove duty, they don't add it. This makes the error conservative (safe to use as a ceiling) but it means some landed cost calculations will be higher than reality.
+
+**A complete solution requires one of:**
+- Cross-referencing the [USTR exclusion search tool](https://ustr.gov/issue-areas/enforcement/section-301-investigations/search) (no public API; requires web scraping)
+- Licensing a commercial trade data provider (Descartes, Flexport, Customs City) that maintains the exclusion database
+
+This is tracked as a known limitation. Contributions welcome.
 
 ### If you find a bug
 

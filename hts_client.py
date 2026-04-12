@@ -170,11 +170,21 @@ def get_rates(hts_code: str, keyword: str = "") -> list[HTSEntry]:
     else:
         formatted = clean
 
-    # Chapter 99 codes use a different endpoint
-    endpoint = "getRates99" if clean.startswith("99") else "getRates"
-    r = _client.get(endpoint, params={"htsno": formatted, "keyword": keyword})
-    r.raise_for_status()
+    # Chapter 99 codes use a different endpoint that returns a nested structure:
+    #   [{title, articles: [{tariffs: [<entry>, ...]}]}]
+    # Regular getRates returns a flat list of entry dicts.
+    if clean.startswith("99"):
+        r = _client.get("getRates99", params={"htsno": formatted, "keyword": keyword})
+        r.raise_for_status()
+        entries: list[HTSEntry] = []
+        for block in r.json():
+            for article in block.get("articles", []):
+                for tariff in article.get("tariffs", []):
+                    entries.append(_parse_entry(tariff))
+        return entries
 
+    r = _client.get("getRates", params={"htsno": formatted, "keyword": keyword})
+    r.raise_for_status()
     return [_parse_entry(item) for item in r.json()]
 
 

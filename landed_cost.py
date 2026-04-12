@@ -48,9 +48,6 @@ FTA_CODES: dict[str, Optional[str]] = {
 # vs. countries that should use the "other" (Column 2) rate — Cuba, Russia, Belarus, DPRK
 COLUMN_2_COUNTRIES = {"CU", "RU", "BY", "KP"}
 
-# Countries that have Section 301 / specific Ch.99 tariff overlays we track
-CH99_ADDER_COUNTRIES = {"CN", "MX", "CA"}
-
 COUNTRY_NAMES = {
     "CN": "China", "VN": "Vietnam", "MX": "Mexico", "IN": "India",
     "BD": "Bangladesh", "TH": "Thailand", "TW": "Taiwan", "CA": "Canada",
@@ -177,28 +174,243 @@ def extract_fta_rate(special_rate_str: str, fta_code: str) -> Optional[str]:
 
 
 # ---------------------------------------------------------------------------
-# Chapter 99 additional duty lookup
+# Chapter 99 — country scope resolution (dynamic + structural fallback)
 # ---------------------------------------------------------------------------
 
-@lru_cache(maxsize=256)
-def _fetch_ch99_tariffs() -> dict[str, str]:
-    """
-    Fetch all Chapter 99 tariff entries and return a dict of
-    {hts_code: general_rate_string}.  Cached after first call.
-    """
-    r = _client.get("getRates99", params={"htsno": "9903.88.01", "keyword": ""})
-    r.raise_for_status()
-    data = r.json()
+# Full set of origin countries the tool tracks (used for "all countries" overlays)
+_ALL_TRACKED_COUNTRIES: frozenset[str] = frozenset({
+    "AF", "AL", "DZ", "AO", "AG", "AR", "AU", "AT", "AZ",
+    "BD", "BE", "BJ", "BO", "BR", "BG", "KH", "CM", "CA",
+    "CL", "CN", "CO", "CG", "CD", "CR", "CI", "HR", "CZ",
+    "DK", "EC", "EG", "ET", "FI", "FR", "GM", "DE", "GH",
+    "GT", "GN", "HN", "HK", "HU", "IN", "ID", "IE", "IL",
+    "IT", "JM", "JP", "JO", "KZ", "KE", "KR", "LA", "LB",
+    "LS", "LR", "LY", "MG", "MW", "MY", "MV", "MR", "MU",
+    "MX", "MA", "MZ", "MM", "NA", "NP", "NL", "NZ", "NI",
+    "NG", "MK", "NO", "PK", "PA", "PG", "PY", "PE", "PH",
+    "PL", "PT", "RO", "RW", "SN", "ZA", "ES", "LK", "SE",
+    "CH", "TW", "TZ", "TH", "TT", "TN", "TR", "UG", "UA",
+    "GB", "UY", "UZ", "VN", "YE", "ZM", "ZW",
+})
 
-    result: dict[str, str] = {}
-    for block in data:
-        for article in block.get("articles", []):
-            for t in article.get("tariffs", []):
-                htsno = t.get("htsno", "")
-                general = _strip_html(t.get("general") or "")
-                if htsno and general:
-                    result[htsno] = general
-    return result
+_USMCA_COUNTRIES: frozenset[str] = frozenset({"MX", "CA"})
+
+# Country name keywords → ISO-2 codes.
+# Ordered longest-first so "north korea" matches before bare "korea".
+_COUNTRY_NAME_ISO: list[tuple[str, frozenset[str]]] = [
+    ("north korea",  frozenset({"KP"})),
+    ("south korea",  frozenset({"KR"})),
+    ("hong kong",    frozenset({"HK"})),
+    # USITC Section 301 language is "China (including products of Hong Kong)"
+    ("china",        frozenset({"CN", "HK"})),
+    ("mexico",       frozenset({"MX"})),
+    ("canada",       frozenset({"CA"})),
+    ("vietnam",      frozenset({"VN"})),
+    ("india",        frozenset({"IN"})),
+    ("brazil",       frozenset({"BR"})),
+    ("russia",       frozenset({"RU"})),
+    ("cuba",         frozenset({"CU"})),
+    ("taiwan",       frozenset({"TW"})),
+    ("bangladesh",   frozenset({"BD"})),
+    ("thailand",     frozenset({"TH"})),
+    ("indonesia",    frozenset({"ID"})),
+    ("malaysia",     frozenset({"MY"})),
+    ("pakistan",     frozenset({"PK"})),
+    ("philippines",  frozenset({"PH"})),
+    ("ethiopia",     frozenset({"ET"})),
+    ("turkiye",      frozenset({"TR"})),
+    ("turkey",       frozenset({"TR"})),
+    ("egypt",        frozenset({"EG"})),
+    ("south africa", frozenset({"ZA"})),
+    ("argentina",    frozenset({"AR"})),
+    ("chile",        frozenset({"CL"})),
+    ("peru",         frozenset({"PE"})),
+    ("colombia",     frozenset({"CO"})),
+    ("korea",        frozenset({"KR"})),  # bare "Korea" fallback
+]
+
+# Pre-compiled association patterns for each country name
+_COUNTRY_PATTERNS: list[tuple[str, frozenset[str], re.Pattern]] = [
+    (
+        name,
+        iso_set,
+        re.compile(
+            r"(?:products?\s+of|goods\s+of|articles?\s+(?:the\s+)?product\s+of"
+            r"|originating\s+in|imported\s+from\s+)\s*"
+            + re.escape(name),
+            re.IGNORECASE,
+        ),
+    )
+    for name, iso_set in _COUNTRY_NAME_ISO
+]
+
+# "All countries" markers
+_RE_ALL_COUNTRIES = re.compile(
+    r"\ball\s+countries\b|\ball\s+articles\b|\bimported\s+from\s+all\b",
+    re.IGNORECASE,
+)
+# USMCA-eligibility reference (causes USMCA countries to be excluded from broad overlays)
+_RE_USMCA_REF = re.compile(
+    r"general\s+note\s+11|usmca|united\s+states.mexico.canada",
+    re.IGNORECASE,
+)
+# Column 2 reference
+_RE_COL2_REF = re.compile(r"general\s+note\s+3\b|column\s+2", re.IGNORECASE)
+
+
+def _parse_country_scope(description: str) -> Optional[set[str]]:
+    """
+    Dynamically parse a Chapter 99 entry description to determine which origin
+    countries the overlay applies to.
+
+    Returns:
+        set of ISO-2 country codes when the description is conclusive
+        None when inconclusive — caller should fall back to structural ranges
+
+    This function is the primary accuracy mechanism.  When the USITC updates
+    Chapter 99 (e.g. adds a new reciprocal tariff range or narrows a Section 301
+    code), this parser picks up the change automatically on the next process run.
+
+    Known gap: USTR product-specific exclusions from Section 301 tariffs are NOT
+    encoded in USITC HTS descriptions and cannot be detected here.  See README
+    "Known gap" section.
+    """
+    if not description:
+        return None
+
+    text = description.lower()
+
+    # ── Broad "all countries" patterns (reciprocal tariffs, anti-circumvention) ──
+    if _RE_ALL_COUNTRIES.search(text):
+        scope: set[str] = set(_ALL_TRACKED_COUNTRIES)
+
+        # USMCA countries are typically excluded from "all countries" overlays
+        if _RE_USMCA_REF.search(text):
+            scope -= _USMCA_COUNTRIES
+
+        # Column 2 countries are excluded from most general-column overlays
+        if _RE_COL2_REF.search(text):
+            scope -= COLUMN_2_COUNTRIES
+
+        # Explicit named exclusions: "except [country]" or "other than [country]"
+        for name, iso_set, _ in _COUNTRY_PATTERNS:
+            if re.search(
+                r"(?:except|other\s+than)[^.]*\b" + re.escape(name), text, re.IGNORECASE
+            ):
+                scope -= iso_set
+
+        return scope
+
+    # ── Named country mentions ───────────────────────────────────────────────
+    found: set[str] = set()
+    matched_names: list[str] = []  # track matched names to skip substrings
+
+    for name, iso_set, pattern in _COUNTRY_PATTERNS:
+        # Don't let a short name ("korea") absorb a match already claimed by
+        # a longer name ("north korea", "south korea")
+        if any(name in longer for longer in matched_names):
+            continue
+        if pattern.search(text):
+            found |= iso_set
+            matched_names.append(name)
+
+    if found:
+        return found
+
+    # ── Column 2 explicit marker ─────────────────────────────────────────────
+    if _RE_COL2_REF.search(text):
+        return set(COLUMN_2_COUNTRIES)
+
+    return None  # Inconclusive — fall back to structural ranges
+
+
+def _structural_scope(code: str) -> frozenset[str]:
+    """
+    Fallback: derive Ch.99 country scope from code number ranges.
+
+    This was the original implementation.  It is kept as a safety net for
+    Ch.99 codes whose description text is ambiguous or missing.  Prefer
+    _parse_country_scope() wherever possible.
+
+    Ranges (as of 2026 HTS Revision 5 — may go stale):
+      9903.88.XX    → China / Hong Kong (Section 301)
+      9903.01.01-09 → Mexico (USMCA)
+      9903.01.10-19 → Canada (USMCA)
+      9903.01.20-24 → China + Hong Kong
+      9903.01.25-76 → All countries except USMCA / Column 2
+      9903.01.77-83 → Brazil
+      9903.01.84-89 → India
+      9903.02.XX    → All countries (anti-circumvention)
+      9903.90.XX    → Column 2 countries
+    """
+    parts = code.split(".")
+    if len(parts) < 3:
+        return frozenset()
+
+    if code.startswith("9903.88"):
+        return frozenset({"CN", "HK"})
+
+    if code.startswith("9903.01"):
+        try:
+            sub = int(parts[2])
+        except ValueError:
+            return frozenset()
+        if 1 <= sub <= 9:
+            return frozenset({"MX"})
+        if 10 <= sub <= 19:
+            return frozenset({"CA"})
+        if 20 <= sub <= 24:
+            return frozenset({"CN", "HK"})
+        if 25 <= sub <= 76:
+            return frozenset(_ALL_TRACKED_COUNTRIES - _USMCA_COUNTRIES - COLUMN_2_COUNTRIES)
+        if 77 <= sub <= 83:
+            return frozenset({"BR"})
+        if 84 <= sub <= 89:
+            return frozenset({"IN"})
+        return frozenset()
+
+    if code.startswith("9903.02"):
+        return frozenset(_ALL_TRACKED_COUNTRIES)
+
+    if code.startswith("9903.90"):
+        return frozenset(COLUMN_2_COUNTRIES)
+
+    return frozenset()  # Unknown prefix — skip to be safe
+
+
+@lru_cache(maxsize=512)
+def _fetch_ch99_entry(code: str) -> Optional[HTSEntry]:
+    """
+    Fetch and cache a single Chapter 99 entry by HTS code.
+
+    Replaces the old bulk _fetch_ch99_tariffs() approach.  By fetching on-demand
+    we only pay for the codes actually referenced in an entry's footnotes, and
+    both the rate string and the description are available for scope parsing.
+    """
+    return lookup(code)
+
+
+@lru_cache(maxsize=512)
+def _ch99_entry_scope(code: str) -> tuple[frozenset, str]:
+    """
+    Return (applicable_country_set, method) for a Chapter 99 overlay code.
+
+    method is one of:
+      "dynamic"  — scope was parsed from the live description text
+      "fallback" — description was absent/inconclusive; structural ranges used
+    """
+    entry = _fetch_ch99_entry(code)
+    if entry and entry.description:
+        scope = _parse_country_scope(entry.description)
+        if scope is not None:
+            return frozenset(scope), "dynamic"
+    return _structural_scope(code), "fallback"
+
+
+def _ch99_applies_to(code: str, country: str) -> bool:
+    """Return True if a Chapter 99 overlay code applies to the given origin country."""
+    scope, _ = _ch99_entry_scope(code)
+    return country.upper() in scope
 
 
 def get_ch99_adder(ch99_code: str) -> ParsedRate:
@@ -206,68 +418,10 @@ def get_ch99_adder(ch99_code: str) -> ParsedRate:
     Return the additional duty rate for a Chapter 99 overlay code
     (e.g. "9903.88.03" → ParsedRate with ad_valorem_pct=25.0).
     """
-    tariffs = _fetch_ch99_tariffs()
-    rate_str = tariffs.get(ch99_code, "")
-    return parse_rate(rate_str)
-
-
-def _ch99_applies_to(code: str, country: str) -> bool:
-    """
-    Return True if a Chapter 99 overlay code is applicable to the given origin country.
-
-    Chapter 99 structure (from USITC HTS descriptions):
-      9903.88.XX  → China / Hong Kong only  (Section 301)
-      9903.01.01-09 → Mexico (USMCA)
-      9903.01.10-19 → Canada (USMCA)
-      9903.01.20-24 → China + Hong Kong
-      9903.01.25-41 → All countries (broad reciprocal tariff)
-      9903.01.43-76 → All countries (phase-in reciprocal tariff)
-      9903.01.77-83 → Brazil
-      9903.01.84-89 → India
-      9903.02.XX   → All countries (anti-circumvention / broad)
-      9903.90.XX   → Column 2 countries (Russia, Cuba, etc.)
-    """
-    c = country.upper()
-
-    if code.startswith("9903.88"):
-        return c in {"CN", "HK"}
-
-    if code.startswith("9903.01"):
-        digits = code.replace(".", "")  # e.g. "990301" + suffix
-        # Extract the two-digit sub-code: "9903.01.XY" → int XY
-        parts = code.split(".")
-        if len(parts) < 3:
-            return False
-        try:
-            sub = int(parts[2])
-        except ValueError:
-            return False
-
-        if 1 <= sub <= 9:
-            return c == "MX"
-        if 10 <= sub <= 19:
-            return c in {"CA"}
-        if 20 <= sub <= 24:
-            return c in {"CN", "HK"}
-        if 25 <= sub <= 76:
-            # "any country" — but excludes USMCA + Column 2 depending on specific sub-note
-            # Conservative: apply to non-USMCA, non-Column-2 countries
-            return c not in {"MX", "CA"} and c not in COLUMN_2_COUNTRIES
-        if 77 <= sub <= 83:
-            return c == "BR"
-        if 84 <= sub <= 89:
-            return c == "IN"
-        return False  # 9903.01.90+ — Brazil sub-notes, conservative default
-
-    if code.startswith("9903.02"):
-        # Broad anti-circumvention, applies to all countries
-        return True
-
-    if code.startswith("9903.90"):
-        return c in COLUMN_2_COUNTRIES
-
-    # Unknown prefix — skip to be safe
-    return False
+    entry = _fetch_ch99_entry(ch99_code)
+    if not entry:
+        return ParsedRate(is_free=True, raw="")
+    return parse_rate(entry.general_rate)
 
 
 def extract_ch99_codes(footnotes: list[dict], columns: list[str] = ("general",)) -> list[str]:
@@ -321,6 +475,9 @@ class LandedCostResult:
     insurance_per_unit: float
     broker_per_unit: float
 
+    # Metadata
+    ch99_scope_method: str = "none"  # "dynamic", "fallback", "mixed", or "none"
+
     @property
     def total_duty_per_unit(self) -> float:
         return self.base_duty_per_unit + self.ch99_duty_per_unit
@@ -367,6 +524,10 @@ class LandedCostResult:
             lines.append(
                 f"  Addl duty  [{self.ch99_rate_raw or ch99_label:>10}]  ${self.ch99_duty_per_unit:>10.4f}"
             )
+            if self.ch99_scope_method == "fallback":
+                lines.append(
+                    "  ⚠  Ch.99 country scope used hardcoded ranges (description parse inconclusive)"
+                )
         lines += [
             f"  Freight per unit       ${self.freight_per_unit:>10.4f}",
         ]
@@ -456,8 +617,16 @@ def calculate(
     # For Column 2 countries, look at "other" column footnotes; for others "general"
     fn_columns = ["other"] if use_column_2 else ["general"]
     all_ch99_codes = extract_ch99_codes(entry.footnotes, columns=fn_columns)
-    # Filter to only codes that actually apply to this origin country
-    ch99_codes = [c for c in all_ch99_codes if _ch99_applies_to(c, country)]
+
+    # For each referenced Ch.99 code, resolve scope dynamically (with structural fallback)
+    # and filter to only codes that actually apply to this origin country.
+    ch99_codes: list[str] = []
+    scope_methods: set[str] = set()
+    for c in all_ch99_codes:
+        scope, method = _ch99_entry_scope(c)
+        if country in scope:
+            ch99_codes.append(c)
+            scope_methods.add(method)
 
     ch99_adder_pct_total = 0.0
     ch99_rate_parts: list[str] = []
@@ -470,6 +639,16 @@ def calculate(
 
     ch99_duty = (ch99_adder_pct_total / 100.0) * unit_cost_usd
     ch99_rate_raw = " ".join(ch99_rate_parts)
+
+    # Summarise which scope resolution method was used across all Ch.99 codes
+    if not scope_methods:
+        ch99_scope_method = "none"
+    elif scope_methods == {"dynamic"}:
+        ch99_scope_method = "dynamic"
+    elif scope_methods == {"fallback"}:
+        ch99_scope_method = "fallback"
+    else:
+        ch99_scope_method = "mixed"  # some codes dynamic, some fallback
 
     # --- Other per-unit costs ---
     freight_per_unit = freight_total_usd / quantity if quantity else 0.0
@@ -491,6 +670,7 @@ def calculate(
         base_rate_raw=base_rate_str,
         ch99_codes=ch99_codes,
         ch99_rate_raw=ch99_rate_raw,
+        ch99_scope_method=ch99_scope_method,
         base_duty_per_unit=base_duty,
         ch99_duty_per_unit=ch99_duty,
         freight_per_unit=freight_per_unit,
@@ -622,6 +802,7 @@ Examples:
                     "base_rate_raw": result.base_rate_raw,
                     "ch99_codes": result.ch99_codes,
                     "ch99_rate_raw": result.ch99_rate_raw,
+                    "ch99_scope_method": result.ch99_scope_method,
                 }, indent=2))
             else:
                 print(result.display())
