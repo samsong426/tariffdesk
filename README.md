@@ -170,15 +170,30 @@ python supplier_verify.py batch supplier_quotes.csv --out verification.xlsx
 
 **Batch input columns:** `sku`, `supplier`, `product_name`, `hts_code`, `origin_country`, `old_fob`, `new_fob`, and optionally `old_tariff_pct`, `freight_per_unit`, `quantity`
 
+**How the math works:**
+
+The tool computes three landed cost scenarios side by side:
+
+| Column | What it represents |
+|---|---|
+| **Old** | Your landed cost before any tariff change, at the old FOB price |
+| **Justified** | What your landed cost *should* be today — same FOB price, but with the new tariff applied |
+| **Quoted** | What your landed cost actually is at the supplier's new FOB price |
+
+The difference between **Quoted** and **Justified** is the **supplier padding** — the extra cost above and beyond what the tariff alone requires.
+
+> **Key principle:** US import tariffs are paid by the US importer at the border, not by the foreign supplier. When a supplier raises their FOB (factory-gate) price citing tariffs, they are passing on a cost they don't actually bear. Any FOB increase is the supplier improving their own margin — it has nothing to do with what you owe CBP.
+
 **Verdict tiers:**
 
-| Verdict | Meaning |
-|---|---|
-| `JUSTIFIED` | Increase fully explained by the tariff |
-| `MINOR_PADDING` | ≤5% above justified — likely currency/rounding |
-| `MODERATE_PADDING` | 5–20% above justified — push back |
-| `EXCESSIVE_PADDING` | >20% above justified — negotiate hard or switch suppliers |
-| `NO_TARIFF_APPLIES` | No duty on this product/origin — increase is 100% opportunistic |
+| Verdict | What it means | What to do |
+|---|---|---|
+| `JUSTIFIED` | The supplier's FOB price did not change, or the increase is entirely within the tariff impact. No padding detected. | No action needed. |
+| `MINOR_PADDING` | The supplier's increase is ≤5% above what the tariff alone justifies. | Likely currency movement or rounding. Not worth escalating. |
+| `MODERATE_PADDING` | The increase is 5–20% above justified. The supplier is capturing some extra margin under tariff cover. | Worth a negotiation conversation. Point to the "Justified" column as your baseline. |
+| `EXCESSIVE_PADDING` | The increase is >20% above justified. The supplier is using tariffs as cover for a significant margin grab. **This is not a program error** — it is a business warning. | Negotiate hard using the breakdown as evidence, or get competing quotes. |
+| `NO_TARIFF_APPLIES` | There is no duty on this HTS code and origin country, so the tariff cannot justify any price increase at all. The entire FOB increase is opportunistic. | The supplier's tariff explanation is factually incorrect. Use the output as evidence in your negotiation. |
+| `ERROR` | The HTS code could not be resolved or the calculation failed. | Check the HTS code and origin country, then re-run. |
 
 ---
 
