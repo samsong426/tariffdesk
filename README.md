@@ -200,3 +200,27 @@ tariffdesk/
 ├── supplier_verify.py   # Supplier price verification
 └── requirements.txt
 ```
+
+---
+
+## Known limitations & next steps
+
+This library is at the infrastructure stage. The logic has been manually verified against a handful of real HTS codes, but it has not been validated by a licensed customs broker or tested at scale. **Do not use duty estimates as the basis for binding financial or legal decisions without independent verification.**
+
+### Before relying on this in production
+
+- [ ] **Expand test coverage** — build a regression suite covering at least 30–50 real HTS codes across different rate types (free, ad valorem, specific/compound), countries (CN, KR, MX, BD, CA), and Chapter 99 overlays. The most dangerous failure mode is a rate parsing silently returning $0 duty and underestimating landed cost.
+- [ ] **Have a licensed customs broker (CHB) review the duty calculation methodology** — particularly the Chapter 99 country scope mapping in `_ch99_applies_to()` and the handling of compound rates in `parse_rate()`. Policy changes frequently.
+- [ ] **Add staleness detection for Chapter 99 rates** — the `_fetch_ch99_tariffs()` cache has no TTL. Add a check against `currentRelease` to warn users when tariff policy may have changed.
+- [ ] **Fix specific-rate handling in `supplier_verify.py`** — `verify()` currently uses ad valorem component only when computing effective duty rate. For goods with compound or specific rates (agricultural, steel, textiles by weight), this underreports.
+
+### If you find a bug
+
+Please open an issue with the HTS code, origin country, and the rate string that parsed incorrectly. The more real-world cases get reported, the more reliable the rate parser becomes.
+
+### Roadmap ideas
+
+- FastAPI wrapper to serve these tools as a REST API (path to web/mobile frontend)
+- Caching layer for HTS lookups to reduce API calls and handle USITC downtime
+- Rate change diffing — detect when a tariff rate changes between HTS revisions
+- Shopify / WooCommerce catalog sync
