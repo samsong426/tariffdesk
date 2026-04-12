@@ -1,0 +1,8 @@
+sku,supplier,product_name,hts_code,origin_country,old_fob,new_fob,old_tariff_pct,freight_per_unit,quantity
+SKU-001,Shenzhen Bikes Co,Road Bicycle,8712.00.25.00,CN,45.00,58.00,0,2.50,500
+SKU-002,Taiwan Cycle,Mountain Bicycle,8712.00.48.00,TW,85.00,91.00,0,3.00,200
+SKU-003,Hanoi Apparel,Men's Cotton T-Shirt,6109.10.00.12,VN,8.50,9.20,0,0.80,1000
+SKU-004,Dhaka Garments,Women's Cotton T-Shirt,6109.10.00.12,BD,8.50,12.00,0,0.80,1000
+SKU-005,Guangzhou Parts,Rubber Bicycle Tire,4011.50.00.00,CN,6.50,9.50,0,0.50,2000
+SKU-006,Seoul Electronics,Wireless Earbuds,8518.30.20.00,KR,18.00,19.50,0,1.00,300
+SKU-007,Shanghai Goods,Cotton Hoodie,6110.20.20.10,CN,15.00,21.00,0,1.20,800

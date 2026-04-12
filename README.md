@@ -1,0 +1,202 @@
+# TariffDesk
+
+Tariff repricing toolkit for SMB importers. Three tools that answer the questions every US importer is asking right now:
+
+- **What is my real landed cost?** (HTS lookup + duty calculation)
+- **Which products do I need to reprice, and by how much?** (catalog repricing)
+- **Is my supplier's price hike actually justified by the tariff?** (supplier verification)
+
+Built on the [USITC HTS public API](https://hts.usitc.gov) — no API key required.
+
+---
+
+## Setup
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+**Requirements:** Python 3.10+, `httpx`, `openpyxl`
+
+---
+
+## Modules
+
+### 1. `hts_client.py` — HTS code lookup
+
+Search the 2026 Harmonized Tariff Schedule and retrieve duty rates for any HTS code.
+
+```bash
+# Search by product description
+python hts_client.py search "cotton t-shirt" --classifiable-only
+
+# Get rates for a specific HTS code (returns full chapter context)
+python hts_client.py rates 8712.00.25.00
+
+# Look up a single exact code
+python hts_client.py lookup 8712.00.25.00
+
+# Check current HTS revision
+python hts_client.py release
+```
+
+Rate fields returned per entry:
+- **General** — MFN / Column 1 rate (applies to most countries)
+- **Special** — FTA/GSP rates (e.g. `Free (AU,KR,...)`, `2.75% (JP)`)
+- **Other** — Column 2 rate (Russia, Cuba, North Korea, Belarus)
+
+---
+
+### 2. `landed_cost.py` — Landed cost calculator
+
+Computes the true all-in cost per unit including MFN/FTA duty, Section 301 / Chapter 99 additional tariffs, freight, insurance, and broker fee. Uses FOB as the dutiable value basis (US CBP standard).
+
+```bash
+# Single shipment
+python landed_cost.py calc 8712.00.25.00 \
+    --cost 45 --qty 500 --origin CN --freight 1200
+
+# Compare sourcing across multiple countries
+python landed_cost.py compare 8712.00.25.00 \
+    --source CN:45 VN:52 TW:58 KR:55 MX:50 \
+    --qty 500 --freight 1200
+
+# JSON output for integration
+python landed_cost.py calc 8712.00.25.00 --cost 45 --qty 500 --origin CN --json
+```
+
+**Tariff handling:**
+
+| Scenario | How it's handled |
+|---|---|
+| MFN (most countries) | Column 1 General rate |
+| FTA partner (KR, AU, SG, etc.) | Pulls rate from Special column |
+| China | Column 1 General + Section 301 Ch. 99 overlay (`9903.88.XX`) |
+| Mexico / Canada | Column 1 General + USMCA Ch. 99 overlay (`9903.01.XX`) |
+| Column 2 (Russia, Cuba, etc.) | Other rate column |
+
+**Python API:**
+
+```python
+from landed_cost import calculate, compare_sourcing
+
+result = calculate(
+    hts_code="8712.00.25.00",
+    unit_cost_usd=45.00,
+    quantity=500,
+    origin_country="CN",
+    freight_total_usd=1200,
+)
+print(result.unit_landed_cost)   # 61.65
+print(result.effective_duty_rate_pct)  # 30.5
+
+# Compare sources
+results = compare_sourcing(
+    hts_code="8712.00.25.00",
+    unit_cost_by_country={"CN": 45, "VN": 52, "KR": 55},
+    quantity=500,
+    freight_total_usd=1200,
+)
+# sorted cheapest landed cost first
+```
+
+---
+
+### 3. `catalog_reprice.py` — Batch catalog repricing
+
+Reads a product catalog (CSV or Excel), fetches live tariff data for every SKU in parallel, and produces a repriced catalog showing exactly what to change to hit your target margin.
+
+```bash
+# Generate a sample catalog to use as a template
+python catalog_reprice.py --sample > my_catalog.csv
+
+# Reprice (outputs color-coded Excel with a Summary sheet)
+python catalog_reprice.py my_catalog.csv --margin 50 --out repriced.xlsx
+
+# Custom defaults
+python catalog_reprice.py catalog.csv \
+    --margin 45 --freight 3.00 --broker 200 --out repriced.csv
+
+# Console summary only, no file output
+python catalog_reprice.py catalog.csv --summary-only
+```
+
+**Input columns:**
+
+| Column | Required | Description |
+|---|---|---|
+| `sku` | ✓ | Product identifier |
+| `hts_code` | ✓ | 8 or 10-digit HTS code |
+| `origin_country` | ✓ | ISO-2 country code |
+| `unit_cost_usd` | ✓ | FOB price per unit |
+| `current_price_usd` | — | Current retail/wholesale price |
+| `target_margin_pct` | — | Per-SKU margin override |
+| `freight_per_unit_usd` | — | Allocated freight cost |
+| `weight_kg` | — | Unit weight (for specific-rate duties) |
+
+**Output Excel** — two sheets:
+- **Repriced Catalog** — all input columns plus `landed_cost_usd`, `effective_duty_pct`, `required_price_usd`, `price_change_pct`, and `action` (color-coded: red = RAISE, green = LOWER)
+- **Summary** — counts by action, average effective duty rate, total revenue gap
+
+Runs 8 parallel HTS lookups by default. A 200-SKU catalog typically completes in under 15 seconds.
+
+---
+
+### 4. `supplier_verify.py` — Supplier cost verification
+
+Answers: *"My supplier raised their price and blamed tariffs — is that justified?"*
+
+The tariff is paid by the US importer, not the foreign supplier. A supplier has no inherent reason to raise their FOB price when US tariffs increase — but many do opportunistically. This tool quantifies exactly how much of a price increase is tariff-justified vs. supplier padding.
+
+```bash
+# Single quote verification
+python supplier_verify.py verify \
+    --hts 8712.00.25.00 --origin CN \
+    --old-fob 45 --new-fob 58 --freight 2.50
+
+# Tariff changed (wasn't zero before) — provide the old rate
+python supplier_verify.py verify \
+    --hts 6109.10.00.12 --origin CN \
+    --old-fob 8.50 --new-fob 10.00 --old-tariff 16.5 --freight 0.80
+
+# Generate sample batch CSV
+python supplier_verify.py --sample > supplier_quotes.csv
+
+# Batch verify multiple suppliers
+python supplier_verify.py batch supplier_quotes.csv --out verification.xlsx
+```
+
+**Batch input columns:** `sku`, `supplier`, `product_name`, `hts_code`, `origin_country`, `old_fob`, `new_fob`, and optionally `old_tariff_pct`, `freight_per_unit`, `quantity`
+
+**Verdict tiers:**
+
+| Verdict | Meaning |
+|---|---|
+| `JUSTIFIED` | Increase fully explained by the tariff |
+| `MINOR_PADDING` | ≤5% above justified — likely currency/rounding |
+| `MODERATE_PADDING` | 5–20% above justified — push back |
+| `EXCESSIVE_PADDING` | >20% above justified — negotiate hard or switch suppliers |
+| `NO_TARIFF_APPLIES` | No duty on this product/origin — increase is 100% opportunistic |
+
+---
+
+## Data source
+
+All tariff data comes from the **USITC Harmonized Tariff Schedule** at [hts.usitc.gov](https://hts.usitc.gov) — the official US government HTS database, updated with each revision. Currently on **2026 HTS Revision 5**.
+
+The API (`hts.usitc.gov/reststop/`) is free, requires no authentication, and is the same backend powering the official USITC search tool. It is not formally documented, so a caching layer is recommended for production use.
+
+---
+
+## Project structure
+
+```
+tariffdesk/
+├── hts_client.py        # USITC HTS API wrapper + search/lookup
+├── landed_cost.py       # Landed cost calculator + sourcing comparison
+├── catalog_reprice.py   # Batch catalog repricing engine
+├── supplier_verify.py   # Supplier price verification
+└── requirements.txt
+```

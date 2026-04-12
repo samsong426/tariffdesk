@@ -1,0 +1,13 @@
+sku,product_name,hts_code,origin_country,unit_cost_usd,current_price_usd,target_margin_pct,freight_per_unit_usd,weight_kg
+SKU-001,Road Bicycle (light),8712.00.25.00,CN,45.00,89.99,,2.50,8.5
+SKU-002,Mountain Bicycle,8712.00.48.00,TW,85.00,179.99,,3.00,12.0
+SKU-003,Bicycle Helmet (safety),6506.10.30,CN,12.00,34.99,55,,0.4
+SKU-004,Men's Cotton T-Shirt,6109.10.00.12,BD,8.50,24.99,,0.80,0.25
+SKU-005,Women's Cotton T-Shirt,6109.10.00.12,VN,9.00,24.99,60,0.80,0.25
+SKU-006,Rubber Bicycle Tire,4011.50.00.00,CN,6.50,18.99,,0.50,1.2
+SKU-007,Bicycle Chain,7315.11.00.10,CN,4.20,12.99,,0.30,0.6
+SKU-008,Cotton Hoodie,6110.20.20.10,CN,15.00,49.99,,1.20,0.7
+SKU-009,Stainless Steel Tumbler,7323.93.00,CN,7.80,24.99,,0.60,0.5
+SKU-010,Wireless Earbuds,8518.30.20.00,CN,18.00,59.99,60,1.00,0.2
+SKU-011,Foam Floor Mat,4016.91.00.00,VN,9.50,29.99,,1.50,1.5
+SKU-012,LED Lamp (household),9405.21.40,CN,14.00,39.99,,1.20,1.0

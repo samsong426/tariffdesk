@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+*.egg-info/
+
+# Data files (generated outputs and user catalogs)
+*.xlsx
+*.xls
+*.csv
+!sample_catalog.csv
+!supplier_quotes.csv
+
+# Env / secrets
+.env
+.env.*
+
+# macOS
+.DS_Store
+
+# Editors
+.vscode/
+.idea/
+*.swp
