@@ -16,6 +16,21 @@ __pycache__/
 .env
 .env.*
 
+# PyInstaller build outputs
+dist/
+build/
+*.spec.bak
+
+# Packaged installers
+*.dmg
+*.exe
+*.app
+*.pkg
+*.msi
+*.deb
+*.rpm
+*.AppImage
+
 # macOS
 .DS_Store
 
