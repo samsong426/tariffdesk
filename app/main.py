@@ -23,7 +23,10 @@ import webview
 
 # When packaged with PyInstaller the bundle root is sys._MEIPASS;
 # during development it's the repo root.
-_REPO_ROOT = Path(__file__).parent.parent
+if getattr(sys, "frozen", False):
+    _REPO_ROOT = Path(sys._MEIPASS)  # type: ignore[attr-defined]
+else:
+    _REPO_ROOT = Path(__file__).parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 

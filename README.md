@@ -14,6 +14,8 @@ Built on the [USITC HTS public API](https://hts.usitc.gov) — no API key requir
 
 ### Desktop app (recommended)
 
+**Run from source:**
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
@@ -22,9 +24,20 @@ pip install -r requirements-ui.txt
 python -m app.main
 ```
 
-This opens TariffDesk as a native desktop window. All four tools are available through a sidebar UI — no browser, no server to manage.
+**Build a standalone installer** (no Python required on the end user's machine):
 
-**Requirements:** Python 3.10+, macOS / Windows / Linux with a WebView runtime.
+```bash
+pip install -r requirements.txt
+pip install -r requirements-ui.txt
+python build.py            # produces dist/TariffDesk.app (macOS) or dist/TariffDesk/ (Win/Linux)
+python build.py --dmg      # macOS only: also wraps in a .dmg drag-install image
+```
+
+The build must be run on the target platform (build on Mac → Mac app, build on Windows → Windows exe).
+
+**Requirements:** Python 3.10+, macOS / Windows / Linux.
+- macOS: WebKit is built into the OS — no extras needed.
+- Windows: WebView2 runtime required (ships with Windows 11 and most updated Windows 10 installs; bootstrapper available from Microsoft).
 
 ### Python library only (CLI / scripting)
 

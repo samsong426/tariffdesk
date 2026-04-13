@@ -18,7 +18,10 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-_REPO_ROOT = Path(__file__).parent.parent
+if getattr(sys, "frozen", False):
+    _REPO_ROOT = Path(sys._MEIPASS)  # type: ignore[attr-defined]
+else:
+    _REPO_ROOT = Path(__file__).parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
@@ -45,7 +48,10 @@ from supplier_verify import _read_csv as sv_read_csv
 
 app = FastAPI(title="TariffDesk", docs_url=None, redoc_url=None)
 
-_UI_DIR = Path(__file__).parent / "ui"
+if getattr(sys, "frozen", False):
+    _UI_DIR = Path(sys._MEIPASS) / "app" / "ui"  # type: ignore[attr-defined]
+else:
+    _UI_DIR = Path(__file__).parent / "ui"
 
 
 # ---------------------------------------------------------------------------
