@@ -12,6 +12,22 @@ Built on the [USITC HTS public API](https://hts.usitc.gov) — no API key requir
 
 ## Setup
 
+### Desktop app (recommended)
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+pip install -r requirements-ui.txt
+python -m app.main
+```
+
+This opens TariffDesk as a native desktop window. All four tools are available through a sidebar UI — no browser, no server to manage.
+
+**Requirements:** Python 3.10+, macOS / Windows / Linux with a WebView runtime.
+
+### Python library only (CLI / scripting)
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
@@ -133,12 +149,13 @@ python catalog_reprice.py catalog.csv --summary-only
 | `unit_cost_usd` | ✓ | FOB price per unit |
 | `current_price_usd` | — | Current retail/wholesale price |
 | `target_margin_pct` | — | Per-SKU margin override |
-| `freight_per_unit_usd` | — | Allocated freight cost |
+| `freight_per_unit_usd` | — | Allocated freight cost per unit |
 | `weight_kg` | — | Unit weight (for specific-rate duties) |
+| `quantity` | — | Units in shipment (used for broker fee amortization and order-level totals) |
 
 **Output Excel** — two sheets:
-- **Repriced Catalog** — all input columns plus `landed_cost_usd`, `effective_duty_pct`, `required_price_usd`, `price_change_pct`, and `action` (color-coded: red = RAISE, green = LOWER)
-- **Summary** — counts by action, average effective duty rate, total revenue gap
+- **Repriced Catalog** — all input columns plus `landed_cost_usd`, `effective_duty_pct`, `required_price_usd`, `price_change_pct`, `total_landed_cost`, `total_required_revenue`, and `action` (color-coded: red = RAISE, green = LOWER)
+- **Summary** — counts by action, average effective duty rate, total revenue gap (quantity-weighted)
 
 Runs 8 parallel HTS lookups by default. A 200-SKU catalog typically completes in under 15 seconds.
 
@@ -209,12 +226,22 @@ The API (`hts.usitc.gov/reststop/`) is free, requires no authentication, and is 
 
 ```
 tariffdesk/
+├── app/
+│   ├── main.py          # PyWebView launcher (desktop entry point)
+│   ├── api.py           # FastAPI backend (served on 127.0.0.1 only)
+│   └── ui/
+│       ├── index.html   # Single-page UI
+│       ├── style.css    # Design system
+│       └── app.js       # UI logic (no framework dependencies)
 ├── hts_client.py        # USITC HTS API wrapper + search/lookup
 ├── landed_cost.py       # Landed cost calculator + sourcing comparison
 ├── catalog_reprice.py   # Batch catalog repricing engine
 ├── supplier_verify.py   # Supplier price verification
-└── requirements.txt
+├── requirements.txt     # Core dependencies
+└── requirements-ui.txt  # Additional UI dependencies (FastAPI, PyWebView)
 ```
+
+The UI is a plain HTML/CSS/JS single-page app — no build step, no framework. The FastAPI backend runs on `127.0.0.1` only and is never exposed to the network.
 
 ---
 
@@ -247,7 +274,6 @@ Please open an issue with the HTS code, origin country, and the rate string that
 
 ### Roadmap ideas
 
-- FastAPI wrapper to serve these tools as a REST API (path to web/mobile frontend)
 - Caching layer for HTS lookups to reduce API calls and handle USITC downtime
 - Rate change diffing — detect when a tariff rate changes between HTS revisions
 - Shopify / WooCommerce catalog sync
