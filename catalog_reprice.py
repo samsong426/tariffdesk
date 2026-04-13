@@ -163,12 +163,18 @@ class RepricingResult:
 
     def to_dict(self) -> dict:
         r = self.row
+        qty = int(r.quantity) if r.quantity == int(r.quantity) else r.quantity
+        total_landed    = round(self.landed_cost * r.quantity, 2) if self.landed_cost is not None else None
+        total_current   = round(r.current_price_usd * r.quantity, 2) if r.current_price_usd is not None else None
+        total_required  = round(self.req_price * r.quantity, 2) if self.req_price is not None else None
+
         d = {
             "sku": r.sku,
             "product_name": r.product_name,
             "hts_code": r.hts_code,
             "origin_country": r.origin_country,
             "origin_name": COUNTRY_NAMES.get(r.origin_country, r.origin_country),
+            "quantity": qty,
             "unit_cost_usd": _fmt(r.unit_cost_usd),
             "freight_per_unit_usd": _fmt(r.freight_per_unit_usd),
             "landed_cost_usd": _fmt(self.landed_cost),
@@ -181,6 +187,9 @@ class RepricingResult:
             "required_price_usd": _fmt(self.req_price, decimals=2),
             "price_change_usd": _fmt(self.price_change, decimals=2),
             "price_change_pct": _fmt(self.price_change_pct, decimals=1),
+            "total_landed_cost": _fmt(total_landed, decimals=2),
+            "total_current_revenue": _fmt(total_current, decimals=2),
+            "total_required_revenue": _fmt(total_required, decimals=2),
             "action": self.action,
             "notes": self.error,
         }
@@ -380,11 +389,11 @@ def _write_summary(ws, results: list[RepricingResult]):
     maintains = [r for r in actionable if r.action == "MAINTAIN"]
 
     total_current = sum(
-        r.row.current_price_usd for r in actionable
+        r.row.current_price_usd * r.row.quantity for r in actionable
         if r.row.current_price_usd is not None
     )
     total_required = sum(
-        r.req_price for r in actionable
+        r.req_price * r.row.quantity for r in actionable
         if r.req_price is not None
     )
 
@@ -558,19 +567,19 @@ Examples:
 def _print_sample_csv():
     # HTS codes verified against 2026 USITC HTS Revision 5
     sample = """\
-sku,product_name,hts_code,origin_country,unit_cost_usd,current_price_usd,target_margin_pct,freight_per_unit_usd,weight_kg
-SKU-001,Road Bicycle (light),8712.00.25.00,CN,45.00,89.99,,2.50,8.5
-SKU-002,Mountain Bicycle,8712.00.48.00,TW,85.00,179.99,,3.00,12.0
-SKU-003,Bicycle Helmet (safety),6506.10.30,CN,12.00,34.99,55,,0.4
-SKU-004,Men's Cotton T-Shirt,6109.10.00.12,BD,8.50,24.99,,0.80,0.25
-SKU-005,Women's Cotton T-Shirt,6109.10.00.12,VN,9.00,24.99,60,0.80,0.25
-SKU-006,Rubber Bicycle Tire,4011.50.00.00,CN,6.50,18.99,,0.50,1.2
-SKU-007,Bicycle Chain,7315.11.00.10,CN,4.20,12.99,,0.30,0.6
-SKU-008,Cotton Hoodie,6110.20.20.10,CN,15.00,49.99,,1.20,0.7
-SKU-009,Stainless Steel Tumbler,7323.93.00,CN,7.80,24.99,,0.60,0.5
-SKU-010,Wireless Earbuds,8518.30.20.00,CN,18.00,59.99,60,1.00,0.2
-SKU-011,Foam Floor Mat,4016.91.00.00,VN,9.50,29.99,,1.50,1.5
-SKU-012,LED Lamp (household),9405.21.40,CN,14.00,39.99,,1.20,1.0
+sku,product_name,hts_code,origin_country,unit_cost_usd,current_price_usd,target_margin_pct,freight_per_unit_usd,weight_kg,quantity
+SKU-001,Road Bicycle (light),8712.00.25.00,CN,45.00,89.99,,2.50,8.5,200
+SKU-002,Mountain Bicycle,8712.00.48.00,TW,85.00,179.99,,3.00,12.0,100
+SKU-003,Bicycle Helmet (safety),6506.10.30,CN,12.00,34.99,55,,0.4,500
+SKU-004,Men's Cotton T-Shirt,6109.10.00.12,BD,8.50,24.99,,0.80,0.25,1000
+SKU-005,Women's Cotton T-Shirt,6109.10.00.12,VN,9.00,24.99,60,0.80,0.25,800
+SKU-006,Rubber Bicycle Tire,4011.50.00.00,CN,6.50,18.99,,0.50,1.2,600
+SKU-007,Bicycle Chain,7315.11.00.10,CN,4.20,12.99,,0.30,0.6,1000
+SKU-008,Cotton Hoodie,6110.20.20.10,CN,15.00,49.99,,1.20,0.7,400
+SKU-009,Stainless Steel Tumbler,7323.93.00,CN,7.80,24.99,,0.60,0.5,500
+SKU-010,Wireless Earbuds,8518.30.20.00,CN,18.00,59.99,60,1.00,0.2,300
+SKU-011,Foam Floor Mat,4016.91.00.00,VN,9.50,29.99,,1.50,1.5,400
+SKU-012,LED Lamp (household),9405.21.40,CN,14.00,39.99,,1.20,1.0,600
 """
     print(sample.strip())
 

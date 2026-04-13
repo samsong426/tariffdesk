@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TariffDesk</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ── Disclaimer modal ─────────────────────────────────────────────────── -->
+<div id="disclaimer-overlay" class="modal-overlay">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div class="modal-warning-icon">&#9888;</div>
+      <h2>Important Disclaimer</h2>
+    </div>
+    <div class="modal-body">
+      <p>TariffDesk provides <strong>estimates only</strong> based on publicly available USITC HTS data. It has not been validated by a licensed customs broker and <strong>must not be used as the basis for binding financial, legal, or compliance decisions</strong> without independent verification.</p>
+
+      <div class="modal-list">
+        <div class="modal-list-item">
+          <span class="modal-list-bullet">&#9679;</span>
+          <span><strong>Data may lag.</strong> HTS rates from hts.usitc.gov may not reflect real-time Executive Orders, emergency tariff actions, or Federal Register notices published in the past 24&ndash;72 hours.</span>
+        </div>
+        <div class="modal-list-item">
+          <span class="modal-list-bullet">&#9679;</span>
+          <span><strong>USTR product-specific exclusions are not modeled.</strong> Thousands of Section 301 exclusions exist that could reduce or eliminate duty for specific products. This tool cannot determine whether your product qualifies.</span>
+        </div>
+        <div class="modal-list-item">
+          <span class="modal-list-bullet">&#9679;</span>
+          <span><strong>Specific-rate and compound-rate goods may be underreported.</strong> For agricultural goods, steel, textiles priced by weight, and similar items, the effective duty rate shown may be lower than the actual amount owed.</span>
+        </div>
+        <div class="modal-list-item">
+          <span class="modal-list-bullet">&#9679;</span>
+          <span><strong>Always verify with a licensed customs broker</strong> before making sourcing, pricing, or contract decisions.</span>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-primary" onclick="dismissDisclaimer()">I understand &mdash; continue</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Sidebar ──────────────────────────────────────────────────────────── -->
+<nav class="sidebar">
+  <div class="sidebar-logo">Tariff<span class="accent">Desk</span></div>
+  <div class="sidebar-subtitle">US Import Tariff Toolkit</div>
+
+  <ul class="nav">
+    <li><a href="#" class="active" data-tab="lookup">
+      <svg class="nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="6"/><path d="M15 15l3 3"/></svg>
+      HTS Lookup
+    </a></li>
+    <li><a href="#" data-tab="landed">
+      <svg class="nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="14" height="14" rx="2"/><path d="M7 10h6M10 7v6"/></svg>
+      Landed Cost
+    </a></li>
+    <li><a href="#" data-tab="reprice">
+      <svg class="nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h12M4 10h8M4 14h5"/><circle cx="15" cy="14" r="3"/><path d="M17 16l2 2"/></svg>
+      Catalog Reprice
+    </a></li>
+    <li><a href="#" data-tab="verify">
+      <svg class="nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L3 7v5c0 4 3.3 6.8 7 7.9 3.7-1.1 7-3.9 7-7.9V7l-7-4z"/><path d="M7 10l2 2 4-4"/></svg>
+      Supplier Verify
+    </a></li>
+  </ul>
+
+  <div class="sidebar-footer">
+    <div id="release-badge">Loading HTS data…</div>
+    <div class="mt-4 text-muted">Data: USITC hts.usitc.gov</div>
+  </div>
+</nav>
+
+<!-- ── Main content ──────────────────────────────────────────────────────── -->
+<main class="main">
+
+  <!-- Copy-values prompt banner -->
+  <div id="copy-banner" class="copy-banner hidden">
+    <span class="copy-banner-icon">&#8645;</span>
+    <span id="copy-banner-text"></span>
+    <div class="copy-banner-actions">
+      <button class="btn btn-primary btn-sm" id="copy-banner-yes" onclick="applyCopyBanner()">Copy values</button>
+      <button class="btn btn-secondary btn-sm" onclick="dismissCopyBanner()">Skip</button>
+    </div>
+  </div>
+
+  <!-- ── Tab: HTS Lookup ───────────────────────────────────────────────── -->
+  <section id="tab-lookup" class="tab active">
+    <div class="tab-header">
+      <h1>HTS Code Lookup</h1>
+      <p>Search the 2026 Harmonized Tariff Schedule or look up a specific code</p>
+    </div>
+
+    <div class="mode-toggle">
+      <button class="active" data-mode="search" onclick="lookupMode('search')">Search by keyword</button>
+      <button data-mode="code"   onclick="lookupMode('code')">Look up a code</button>
+    </div>
+
+    <!-- Search by keyword -->
+    <div id="lookup-search-panel">
+      <div class="card">
+        <div class="form-grid cols-2">
+          <div class="field" style="grid-column: span 2">
+            <label>Product keyword</label>
+            <input id="kw-input" type="text" placeholder="e.g. bicycle, cotton t-shirt, wireless earbuds"
+                   onkeydown="if(event.key==='Enter') doSearch()">
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-primary" onclick="doSearch()">
+            <span>Search</span>
+          </button>
+          <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer">
+            <input type="checkbox" id="classifiable-only"> Classifiable codes only
+          </label>
+          <span id="search-count" class="text-muted"></span>
+        </div>
+      </div>
+      <div id="search-results"></div>
+    </div>
+
+    <!-- Look up a code -->
+    <div id="lookup-code-panel" class="hidden">
+      <div class="card">
+        <div class="form-grid cols-2">
+          <div class="field">
+            <label>HTS code</label>
+            <input id="code-input" type="text" placeholder="e.g. 8712.00.25.00"
+                   onkeydown="if(event.key==='Enter') doLookup()">
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-primary" onclick="doLookup()">Look up</button>
+        </div>
+      </div>
+      <div id="code-result"></div>
+    </div>
+  </section>
+
+  <!-- ── Tab: Landed Cost ──────────────────────────────────────────────── -->
+  <section id="tab-landed" class="tab">
+    <div class="tab-header">
+      <h1>Landed Cost Calculator</h1>
+      <p>Compute all-in import cost including duty, Section 301, freight and broker fees</p>
+    </div>
+
+    <div class="mode-toggle">
+      <button class="active" data-mode="single" onclick="landedMode('single')">Single origin</button>
+      <button data-mode="compare" onclick="landedMode('compare')">Compare sourcing</button>
+    </div>
+
+    <!-- Single origin -->
+    <div id="landed-single-panel">
+      <div class="card">
+        <div class="form-grid">
+          <div class="field">
+            <label>HTS code</label>
+            <input id="lc-hts" type="text" placeholder="8712.00.25.00">
+          </div>
+          <div class="field">
+            <label>Origin country</label>
+            <select id="lc-origin"></select>
+          </div>
+          <div class="field">
+            <label>FOB unit cost (USD)</label>
+            <input id="lc-cost" type="number" step="0.01" min="0" placeholder="45.00">
+          </div>
+          <div class="field">
+            <label>Quantity (units)</label>
+            <input id="lc-qty" type="number" step="1" min="1" placeholder="500">
+          </div>
+          <div class="field">
+            <label>Total freight (USD)</label>
+            <input id="lc-freight" type="number" step="0.01" min="0" placeholder="1200">
+          </div>
+          <div class="field">
+            <label>Weight per unit (kg)</label>
+            <input id="lc-weight" type="number" step="0.01" min="0" placeholder="0">
+          </div>
+          <div class="field">
+            <label>Insurance rate (%)</label>
+            <input id="lc-insurance" type="number" step="0.1" min="0" value="0.5">
+          </div>
+          <div class="field">
+            <label>Broker fee (USD)</label>
+            <input id="lc-broker" type="number" step="1" min="0" value="150">
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-primary" id="lc-btn" onclick="calcLanded()">Calculate</button>
+        </div>
+      </div>
+      <div id="landed-result"></div>
+    </div>
+
+    <!-- Compare sourcing -->
+    <div id="landed-compare-panel" class="hidden">
+      <div class="card">
+        <div class="form-grid cols-2">
+          <div class="field">
+            <label>HTS code</label>
+            <input id="cmp-hts" type="text" placeholder="8712.00.25.00">
+          </div>
+          <div class="field">
+            <label>Quantity (units)</label>
+            <input id="cmp-qty" type="number" step="1" min="1" placeholder="500">
+          </div>
+          <div class="field">
+            <label>Total freight (USD)</label>
+            <input id="cmp-freight" type="number" step="0.01" min="0" placeholder="1200">
+          </div>
+          <div class="field">
+            <label>Weight per unit (kg)</label>
+            <input id="cmp-weight" type="number" step="0.01" min="0" placeholder="0">
+          </div>
+        </div>
+
+        <hr class="divider">
+        <div class="card-title">Source countries &amp; FOB costs</div>
+        <div id="sources-list" class="sources-list"></div>
+        <button class="btn btn-secondary btn-sm" onclick="addSource()">+ Add country</button>
+
+        <div class="btn-row">
+          <button class="btn btn-primary" id="cmp-btn" onclick="calcCompare()">Compare</button>
+        </div>
+      </div>
+      <div id="compare-result"></div>
+    </div>
+  </section>
+
+  <!-- ── Tab: Catalog Reprice ──────────────────────────────────────────── -->
+  <section id="tab-reprice" class="tab">
+    <div class="tab-header">
+      <h1>Catalog Repricing</h1>
+      <p>Check a single item or upload a full catalog to reprice with current tariff data</p>
+    </div>
+
+    <div class="mode-toggle">
+      <button class="active" data-mode="single" onclick="repriceMode('single')">Single item</button>
+      <button data-mode="batch" onclick="repriceMode('batch')">Upload catalog</button>
+    </div>
+
+    <!-- Single item -->
+    <div id="reprice-single-panel">
+      <div class="card">
+        <div class="form-grid">
+          <div class="field">
+            <label>HTS code</label>
+            <input id="rps-hts" type="text" placeholder="8712.00.25.00"
+                   onkeydown="if(event.key==='Enter') calcSingleReprice()">
+          </div>
+          <div class="field">
+            <label>Origin country</label>
+            <select id="rps-origin"></select>
+          </div>
+          <div class="field">
+            <label>FOB unit cost (USD)</label>
+            <input id="rps-cost" type="number" step="0.01" min="0" placeholder="45.00">
+          </div>
+          <div class="field">
+            <label>Current selling price / unit (USD)</label>
+            <input id="rps-price" type="number" step="0.01" min="0" placeholder="89.99">
+          </div>
+          <div class="field">
+            <label>Target gross margin (%)</label>
+            <input id="rps-margin" type="number" step="1" min="1" max="99" value="50">
+          </div>
+          <div class="field">
+            <label>Quantity (units)</label>
+            <input id="rps-qty" type="number" step="1" min="1" placeholder="500" value="1">
+          </div>
+          <div class="field">
+            <label>Total freight (USD)</label>
+            <input id="rps-freight" type="number" step="0.01" min="0" placeholder="0">
+          </div>
+          <div class="field">
+            <label>Broker fee (USD)</label>
+            <input id="rps-broker" type="number" step="1" min="0" value="150">
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-primary" id="rps-btn" onclick="calcSingleReprice()">Calculate</button>
+        </div>
+      </div>
+      <div id="reprice-single-result"></div>
+    </div>
+
+    <!-- Batch upload -->
+    <div id="reprice-batch-panel" class="hidden">
+      <div class="card">
+        <div class="card-title">Upload catalog</div>
+        <div class="upload-zone" id="reprice-drop" onclick="document.getElementById('reprice-file').click()"
+             ondragover="dragOver(event,'reprice-drop')" ondragleave="dragLeave('reprice-drop')"
+             ondrop="dropFile(event,'reprice-file','reprice-drop')">
+          <input type="file" id="reprice-file" accept=".csv,.xlsx,.xls"
+                 onchange="fileChosen('reprice-file','reprice-drop','reprice-filename')">
+          <div class="upload-icon">&#128196;</div>
+          <p>Drag and drop your catalog here, or <strong>click to browse</strong></p>
+          <p class="text-muted mt-4">CSV or Excel &middot; columns: sku, hts_code, origin_country, unit_cost_usd</p>
+          <p class="file-name hidden" id="reprice-filename"></p>
+        </div>
+
+        <hr class="divider">
+        <div class="card-title">Options</div>
+        <div class="form-grid">
+          <div class="field">
+            <label>Target gross margin (%)</label>
+            <input id="rp-margin" type="number" step="1" min="1" max="99" value="50">
+          </div>
+          <div class="field">
+            <label>Default freight / unit (USD)</label>
+            <input id="rp-freight" type="number" step="0.01" min="0" value="2.00">
+          </div>
+          <div class="field">
+            <label>Broker fee (USD)</label>
+            <input id="rp-broker" type="number" step="1" min="0" value="150">
+          </div>
+          <div class="field">
+            <label>Parallel workers</label>
+            <input id="rp-workers" type="number" step="1" min="1" max="32" value="8">
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button class="btn btn-primary" id="rp-btn" onclick="runReprice()">Run repricing</button>
+          <button class="btn btn-secondary btn-sm" onclick="downloadSample('catalog')">Download sample CSV</button>
+        </div>
+      </div>
+      <div id="reprice-result"></div>
+    </div>
+  </section>
+
+  <!-- ── Tab: Supplier Verify ──────────────────────────────────────────── -->
+  <section id="tab-verify" class="tab">
+    <div class="tab-header">
+      <h1>Supplier Verification</h1>
+      <p>Find out how much of a supplier price increase is actually justified by the tariff</p>
+    </div>
+
+    <div class="alert alert-info">
+      <span>&#8505;</span>
+      <span>US import tariffs are paid by the <strong>US importer at the border</strong>, not by the
+      foreign supplier. Any FOB price increase by the supplier is their own margin grab —
+      not a cost they bear. This tool quantifies exactly how much is tariff-justified vs. padding.</span>
+    </div>
+
+    <div class="mode-toggle">
+      <button class="active" data-mode="single" onclick="verifyMode('single')">Single quote</button>
+      <button data-mode="batch"  onclick="verifyMode('batch')">Batch verify</button>
+    </div>
+
+    <!-- Single -->
+    <div id="verify-single-panel">
+      <div class="card">
+        <div class="form-grid">
+          <div class="field">
+            <label>HTS code</label>
+            <input id="sv-hts" type="text" placeholder="8712.00.25.00">
+          </div>
+          <div class="field">
+            <label>Origin country</label>
+            <select id="sv-origin"></select>
+          </div>
+          <div class="field">
+            <label>Old FOB price (USD)</label>
+            <input id="sv-old-fob" type="number" step="0.01" min="0" placeholder="45.00">
+          </div>
+          <div class="field">
+            <label>New quoted FOB (USD)</label>
+            <input id="sv-new-fob" type="number" step="0.01" min="0" placeholder="58.00">
+          </div>
+          <div class="field">
+            <label>Old tariff rate (%) <span class="text-muted">if non-zero before</span></label>
+            <input id="sv-old-tariff" type="number" step="0.1" min="0" value="0">
+          </div>
+          <div class="field">
+            <label>Total freight (USD)</label>
+            <input id="sv-freight" type="number" step="0.01" min="0" placeholder="0">
+          </div>
+          <div class="field">
+            <label>Quantity</label>
+            <input id="sv-qty" type="number" step="1" min="1" value="100">
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-primary" id="sv-btn" onclick="runVerify()">Verify</button>
+        </div>
+      </div>
+      <div id="verify-result"></div>
+    </div>
+
+    <!-- Batch -->
+    <div id="verify-batch-panel" class="hidden">
+      <div class="card">
+        <div class="card-title">Upload supplier quotes</div>
+        <div class="upload-zone" id="verify-drop" onclick="document.getElementById('verify-file').click()"
+             ondragover="dragOver(event,'verify-drop')" ondragleave="dragLeave('verify-drop')"
+             ondrop="dropFile(event,'verify-file','verify-drop')">
+          <input type="file" id="verify-file" accept=".csv"
+                 onchange="fileChosen('verify-file','verify-drop','verify-filename')">
+          <div class="upload-icon">📋</div>
+          <p>Drag and drop CSV here, or <strong>click to browse</strong></p>
+          <p class="text-muted mt-4">columns: sku, supplier, hts_code, origin_country, old_fob, new_fob</p>
+          <p class="file-name hidden" id="verify-filename"></p>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-primary" id="vb-btn" onclick="runVerifyBatch()">Verify all</button>
+          <button class="btn btn-secondary btn-sm" onclick="downloadSample('suppliers')">Download sample CSV</button>
+        </div>
+      </div>
+      <div id="verify-batch-result"></div>
+    </div>
+  </section>
+
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
